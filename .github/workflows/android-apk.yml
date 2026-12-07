@@ -30,11 +30,15 @@ jobs:
       - name: Sync web files into the Android project
         run: npx cap sync android
 
-      - name: Build debug APK
+      - name: Read app build number
+        id: ver
+        run: echo "build=$(grep -o 'APP_BUILD=[0-9][0-9]*' www/index.html | head -1 | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Build debug APK (fixed signing key)
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon -Pvc=${{ github.run_number }} -Pvn=${{ steps.ver.outputs.build }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -50,4 +54,4 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk gradebook.apk
           gh release view latest >/dev/null 2>&1 || gh release create latest --title "أحدث نسخة APK" --notes "رابط ثابت لأحدث نسخة من التطبيق" --latest
           gh release upload latest gradebook.apk --clobber
-          gh release edit latest --notes "آخر تحديث: $(date -u +%F' '%H:%M) UTC — ${GITHUB_SHA::7}"
+          gh release edit latest --notes "build=${{ steps.ver.outputs.build }} | آخر تحديث: $(date -u +%F' '%H:%M) UTC — ${GITHUB_SHA::7}"

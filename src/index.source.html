@@ -387,7 +387,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function fmt(n,d){d=d==null?1:d;if(n==null||isNaN(n))return '—';var f=Math.pow(10,d);return (Math.round(n*f)/f).toLocaleString('en',{maximumFractionDigits:d})}
 function P(n){return '⁦'+Math.round(n)+'%⁩'}
 function dname(s){return s.name||'(بدون اسم)'}
-var APP_BUILD=2026120701,APP_DATE='07-12-2026';
+var APP_BUILD=2026120801,APP_DATE='08-12-2026';
 function norm(s){
   return String(s==null?'':s).toLowerCase()
     .replace(/[٠-٩]/g,function(c){return c.charCodeAt(0)-0x660})
@@ -1274,7 +1274,7 @@ function reportPageHtml(s,withNote){
   var c=s.c,avg=stats(c.students).comp;
   var h='<div class="pg port'+pgCls()+'" style="'+pdfStyle()+'">'+pdfHeadHtml(c.name)+pdfTitleHtml('تقرير الطالب');
   h+='<div style="font-size:26px;font-weight:700;margin:6px 0 '+(1?'2px':'12px')+'">'+esc(dname(s))+'</div>';
-  h+='<div class="ps" style="margin:0 0 12px;font-size:13px">رقم الطالب في القائمة: <b>'+s.seq+'</b>'+(s.p?' · رقم الجلوس/البوابة: <b>'+esc(s.p)+'</b>':'')+'</div>';
+  h+='<div class="ps" style="margin:0 0 12px;font-size:13px"><span>رقم الطالب في القائمة: <b>'+s.seq+'</b></span>'+(s.p?'<span style="margin-inline-start:18px">رقم الجلوس/البوابة: <b>'+esc(s.p)+'</b></span>':'')+'</div>';
   h+='<div class="box" style="display:flex;justify-content:space-between;align-items:center"><div><div class="ps">المجموع</div><div class="big">'+(s.none?'—':fmt(s.calc))+'</div><div class="ps">'+(s.none?'':'من '+fmt(s.poss)+' · '+Pp(s.pct))+'</div></div><div style="text-align:center"><div class="ps">المستوى</div><div class="big lv '+s.lv+'" style="font-size:26px">'+LV[s.lv]+'</div></div><div style="text-align:center"><div class="ps">الترتيب</div><div class="big">'+(s.rank==null?'—':s.rank)+'</div><div class="ps">'+(s.rank==null?'':'من '+c.ranked)+'</div></div></div>';
   h+='<table class="pgt" style="margin-bottom:12px"><colgroup><col style="width:200px"><col style="width:90px"><col style="width:90px"><col style="width:100px"><col style="width:100px"><col></colgroup><thead><tr><th>الأداة</th><th>الدرجة</th><th>العظمى</th><th>النسبة</th><th>متوسط الصف</th><th>المقارنة</th></tr></thead><tbody>';
   S.tools.forEach(function(t){

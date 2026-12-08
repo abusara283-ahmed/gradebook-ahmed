@@ -390,7 +390,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function fmt(n,d){d=d==null?1:d;if(n==null||isNaN(n))return '—';var f=Math.pow(10,d);return (Math.round(n*f)/f).toLocaleString('en',{maximumFractionDigits:d})}
 function P(n){return '⁦'+Math.round(n)+'%⁩'}
 function dname(s){return s.name||'(بدون اسم)'}
-var APP_BUILD=2026120801,APP_DATE='08-12-2026';
+var APP_BUILD=2026120802,APP_DATE='08-12-2026';
 function norm(s){
   return String(s==null?'':s).toLowerCase()
     .replace(/[٠-٩]/g,function(c){return c.charCodeAt(0)-0x660})
@@ -1097,7 +1097,7 @@ function openModal(o){
   $('md').hidden=false;
   var f=$('mdBox').querySelector('input,button');if(f)f.focus();
 }
-function closeModal(){$('md').hidden=true;S.mdActs=[]}
+function closeModal(){$('md').hidden=true;S.mdActs=[];S.ord=null}
 
 /* ---------- التبويبات ---------- */
 var TABS=['students','dashboard','entry','works','years','settings'];
@@ -3168,10 +3168,10 @@ function ordCard(){
 }
 function ordShow(){
   var c=S.ord.c;
-  openModal({title:'ترتيب أسماء '+c.name,body:'<p class="sub" style="margin:0 0 8px">رتّب الأسماء بالأزرار أو اكتب الرقم الجديد للطالب، أو استورد الترتيب من ملف أو نص.</p>'+
+  openModal({title:'ترتيب أسماء '+c.name,body:'<p class="sub" style="margin:0 0 8px">رتّب الأسماء بالأزرار أو اكتب الرقم الجديد للطالب، أو استورد الترتيب من ملف أو نص. <b>كل تغيير يُحفظ فورًا</b> ويمكنك التراجع عنه من زر التراجع.</p>'+
     '<div class="row-actions" style="margin-bottom:8px"><label class="btn ghost" style="cursor:pointer">استيراد من ملف (Excel / CSV / PDF)<input type="file" id="ordFile" accept=".xlsx,.xls,.csv,.pdf,.txt" hidden></label><button class="btn ghost" type="button" data-ord="paste">لصق أسماء</button></div>'+
     '<div id="ordList" class="ordlist"></div>',
-    actions:[{label:'حفظ الترتيب',fn:ordSave},{label:'أبجدي',kind:'ghost',fn:function(){S.ord.list.sort(function(a,b){return norm(a.name).localeCompare(norm(b.name),'ar')||a.id-b.id});ordList()}},{label:'إلغاء',kind:'ghost',fn:function(cl){S.ord=null;cl()}}]});
+    actions:[{label:'تم',fn:function(cl){cl()}},{label:'ترتيب أبجدي',kind:'ghost',fn:function(){S.ord.list.sort(function(a,b){return norm(a.name).localeCompare(norm(b.name),'ar')||a.id-b.id});ordCommit(false);ordList()}}]});
   ordList();
 }
 function ordOpen(){
@@ -3183,18 +3183,24 @@ function ordOpen(){
 function ordList(){
   var el=$('ordList');if(!el)return;var L=S.ord.list;
   el.innerHTML=L.map(function(s,i){
-    return '<div class="ordrow"><input type="number" class="ordpos" data-ordpos="'+i+'" min="1" max="'+L.length+'" value="'+(i+1)+'" aria-label="الرقم"><span class="ordname">'+esc(s.name||'(بدون اسم)')+'</span><button type="button" class="btn sm ghost" data-ord="up" data-i="'+i+'" aria-label="أعلى"'+(i===0?' disabled':'')+'>↑</button><button type="button" class="btn sm ghost" data-ord="dn" data-i="'+i+'" aria-label="أسفل"'+(i===L.length-1?' disabled':'')+'>↓</button></div>';
+    return '<div class="ordrow"><input type="number" class="ordpos" data-ordid="'+s.id+'" min="1" max="'+L.length+'" value="'+(i+1)+'" aria-label="الرقم"><span class="ordname">'+esc(s.name||'(بدون اسم)')+'</span><button type="button" class="btn sm ghost" data-ord="up" data-i="'+i+'" aria-label="أعلى"'+(i===0?' disabled':'')+'>↑</button><button type="button" class="btn sm ghost" data-ord="dn" data-i="'+i+'" aria-label="أسفل"'+(i===L.length-1?' disabled':'')+'>↓</button></div>';
   }).join('');
 }
 function ordMove(i,j){
   var L=S.ord.list;j=Math.max(0,Math.min(L.length-1,j));if(i===j)return;
   var x=L.splice(i,1)[0];L.splice(j,0,x);
   var el=$('ordList'),st=el?el.scrollTop:0;ordList();if(el)el.scrollTop=st;
+  ordCommit(true);
 }
-function ordSave(close){
-  var c=S.ord.c;pushUndo('ترتيب الأسماء');leaveSample('بيانات مُدخلة يدويًا');
-  c.students=S.ord.list.slice();c.manual=true;var pnm=S.ord.pn||{};c.students.forEach(function(z){if(pnm[z.id])z.p=pnm[z.id]});S.ord=null;
-  calc();persist();renderCurrent();close();toast('حُفظ ترتيب الأسماء',true);
+var ordRT=0;
+function ordCommit(manual){
+  var o=S.ord;if(!o)return;
+  if(!o.started){o.started=1;pushUndo('ترتيب الأسماء');leaveSample('بيانات مُدخلة يدويًا')}
+  var c=o.c,pnm=o.pn||{};
+  c.students=o.list.slice();c.manual=!!manual;
+  c.students.forEach(function(z){if(pnm[z.id])z.p=pnm[z.id]});
+  calc();persist();
+  clearTimeout(ordRT);ordRT=setTimeout(function(){renderCurrent()},300);
 }
 /* ---- قراءة الأسماء ---- */
 function ordNameLike(t){t=String(t==null?'':t).trim();if(!t||t.length>70)return false;var ar=(t.match(/[؀-ۿ]/g)||[]).length,al=t.replace(/[\s.\-_()]/g,'').length;return !!al&&ar/al>=0.8}
@@ -3339,7 +3345,7 @@ function ordApplyImp(){
     else if(a.id===-1){var ns=newStudent(names[i]);if(m.saveNo&&its[i].p)ns.p=its[i].p;list.push(ns)}
   });
   S.ord.c.students.slice().sort(bySeq).forEach(function(s){if(!used[s.id])list.push(s)});
-  S.ord.list=list;S.ord.pn=Object.assign(S.ord.pn||{},pn);S.ord.imp=null;ordShow();toast('طُبّق الترتيب. راجعه ثم اضغط «حفظ الترتيب»',false);
+  S.ord.list=list;S.ord.pn=Object.assign(S.ord.pn||{},pn);S.ord.imp=null;ordCommit(true);ordShow();toast('طُبّق الترتيب وحُفظ',true);
 }
 function ordPasteModal(){
   openModal({title:'لصق الأسماء',body:'<p class="sub" style="margin:0 0 6px">الصق أسماء الطلاب بترتيب البوابة، اسم في كل سطر (يمكن نسخها من جدول البوابة مباشرة). تُتجاهل الأرقام.</p><textarea id="ordPaste" rows="10" style="width:100%" placeholder="الصق الأسماء هنا"></textarea>',
@@ -3357,7 +3363,10 @@ document.addEventListener('click',function(e){
 });
 document.addEventListener('change',function(e){
   var t=e.target;if(!S.ord)return;
-  if(t.hasAttribute&&t.hasAttribute('data-ordpos')){var i=+t.getAttribute('data-ordpos'),v=parseInt(t.value,10);if(isNaN(v)){ordList();return}ordMove(i,v-1);return}
+  if(t.hasAttribute&&t.hasAttribute('data-ordid')){
+    var id=+t.getAttribute('data-ordid'),v=parseInt(t.value,10),i=-1;S.ord.list.forEach(function(z,k){if(z.id===id)i=k});
+    if(isNaN(v)||i<0||v-1===i||!t.isConnected){if(t.isConnected)ordList();return}
+    ordMove(i,v-1);return}
   if(t.id==='ordFile'&&t.files&&t.files[0]){
     var f=t.files[0];t.value='';toast('جارٍ قراءة الملف…',false);
     ordReadFile(f).then(ordImport).catch(function(err){toast('تعذّرت قراءة الملف',false)});return;

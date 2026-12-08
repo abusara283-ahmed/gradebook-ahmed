@@ -387,7 +387,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function fmt(n,d){d=d==null?1:d;if(n==null||isNaN(n))return '—';var f=Math.pow(10,d);return (Math.round(n*f)/f).toLocaleString('en',{maximumFractionDigits:d})}
 function P(n){return '⁦'+Math.round(n)+'%⁩'}
 function dname(s){return s.name||'(بدون اسم)'}
-var APP_BUILD=2026120802,APP_DATE='08-12-2026';
+var APP_BUILD=2026120803,APP_DATE='08-12-2026';
 function norm(s){
   return String(s==null?'':s).toLowerCase()
     .replace(/[٠-٩]/g,function(c){return c.charCodeAt(0)-0x660})
@@ -1346,7 +1346,7 @@ function fixClone(doc){
     doc.head.appendChild(st);
   }catch(e){}
 }
-function pagesToPdf(pageHtmls,onProgress){
+function pagesToPdf(pageHtmls,onProgress,meta){
   var stage=$('stage');
   stage.innerHTML=pageHtmls.join('');
   var els=stage.querySelectorAll('.pg');
@@ -1366,15 +1366,15 @@ function pagesToPdf(pageHtmls,onProgress){
         });
       });
     })(i);
-    return chain.then(function(){stage.innerHTML='';return doc.output('blob')});
+    return chain.then(function(){stage.innerHTML='';if(meta){try{doc.setProperties({keywords:meta})}catch(e){}}return doc.output('blob')});
   });
 }
-function runPdf(htmls,fname,btn,mode){
+function runPdf(htmls,fname,btn,mode,meta){
   var old=btn?btn.textContent:'';
   function st(t){if(btn)btn.textContent=t}
   st('جارٍ تجهيز المكتبات…');
   return Promise.all([ensurePdfLibs(),loadPdfFont()]).then(function(){
-    return pagesToPdf(htmls,function(i,n){st('جارٍ إنشاء الصفحة '+i+' من '+n+'…')});
+    return pagesToPdf(htmls,function(i,n){st('جارٍ إنشاء الصفحة '+i+' من '+n+'…')},meta);
   }).then(function(blob){
     st('بانتظار تأكيد الحفظ…');
     return (mode==='share'?shareFile:saveFile)(fname,blob).then(function(){toast('تم حفظ ملف PDF',false)},saveError);
@@ -1423,7 +1423,7 @@ function openExport(){
         }else{
           document.querySelectorAll('input[name=pc]').forEach(function(i){setPcol(i.value,i.checked)});savePdf();
           close();
-          runPdf(tablePagesHtml(cls,notes),'سجل-الدرجات-'+stamp+'.pdf',$('exportBtn'));
+          runPdf(tablePagesHtml(cls,notes),'سجل-الدرجات-'+stamp+'.pdf',$('exportBtn'),null,gbMeta(cls));
         }
       }},
       {label:'إلغاء',kind:'ghost',fn:function(close){close()}}]});
@@ -3195,7 +3195,7 @@ function ordCommit(manual){
   if(!o.started){o.started=1;pushUndo('ترتيب الأسماء');leaveSample('بيانات مُدخلة يدويًا')}
   var c=o.c,pnm=o.pn||{};
   c.students=o.list.slice();c.manual=!!manual;
-  c.students.forEach(function(z){if(pnm[z.id])z.p=pnm[z.id]});
+  c.students.forEach(function(z){if(pnm[z.id])z.p=pnm[z.id];if(o.gr&&o.gr[z.id]){ordApplyGr(z,o.gr[z.id],o.tmap);delete o.gr[z.id]}});
   calc();persist();
   clearTimeout(ordRT);ordRT=setTimeout(function(){renderCurrent()},300);
 }
@@ -3256,14 +3256,62 @@ function ordPdfLines(items){
   });
   return out;
 }
+
+/* ---- بيانات مضمّنة في PDF المُصدَّر (لقراءة الملف لاحقًا بدقة) ---- */
+function gbMeta(classes){
+  try{
+    var P=S.pdf,tools=S.tools.filter(function(t){return P.cols[t.k]!==false});
+    var k=classes.map(function(c){return {c:c.name,t:tools.map(function(t){return {l:t.l,m:+c.max[t.k]||0}}),
+      r:c.students.slice().sort(bySeq).map(function(s){return [s.name,s.p||'',tools.map(function(t){var x=s.x[t.k],g=s.g[t.k];return x==='a'?'a':x==='e'?'e':(g==null?null:g)})]})}});
+    return 'GBK1:'+btoa(unescape(encodeURIComponent(JSON.stringify({v:1,k:k}))));
+  }catch(e){return null}
+}
+function gbParseMeta(kw){
+  if(!kw||kw.indexOf('GBK1:')!==0)return null;
+  try{
+    var o=JSON.parse(decodeURIComponent(escape(atob(kw.slice(5)))));
+    return (o.k||[]).map(function(c){return {l:'الصف '+c.c+' (من سجل الدرجات المُصدَّر)',items:c.r.map(function(r){return {n:r[0],p:r[1]||''}}),data:{headers:c.t.map(function(t){return {label:t.l,max:t.m}}),rows:c.r.map(function(r){return r[2]})}}}).filter(function(c){return c.items.length});
+  }catch(e){return null}
+}
+function ordAiList(file,onProg){
+  if(!Sy.on||S.sample||navigator.onLine===false)return Promise.reject(new Error('nosync'));
+  return wkPageCanvases(file).then(function(pages){
+    var rows=[],headers=null,cls=null,chain=Promise.resolve();
+    pages.forEach(function(get,i){chain=chain.then(function(){
+      if(onProg)onProg(i+1,pages.length);
+      return get().then(function(cv){
+        var img=cvScaled(cv,1700).toDataURL('image/jpeg',0.8).split(',')[1];
+        return fetch(SB_URL+'/functions/v1/read-paper',{method:'POST',headers:{'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify({hash:codeHash(),image:img,mode:'list'})})
+          .then(function(r){return r.json().catch(function(){return {error:'bad'}})}).then(function(j){
+            if(j.error)throw new Error(j.error);
+            if(!headers&&j.headers&&j.headers.length)headers=j.headers.map(function(h){return typeof h==='string'?{label:h}:h});
+            if(!cls&&j.cls)cls=j.cls;
+            (j.rows||[]).forEach(function(r){r.values=(r.values||[]).map(function(v){if(typeof v==='number')return v;if(v==='غ')return 'a';if(v==='م')return 'e';var n=parseFloat(ordDig(String(v==null?'':v)));return isNaN(n)?null:n});rows.push(r)});
+          });
+      });
+    })});
+    return chain.then(function(){
+      if(!rows.length)return [];
+      return [{l:'قراءة بالذكاء الاصطناعي'+(cls?' · '+cls:''),items:rows.map(function(r){return {n:r.name,p:''}}),data:{headers:headers||[],rows:rows.map(function(r){return r.values||[]})},ai:true}];
+    });
+  });
+}
 function ordFromPdf(file){
   return ensurePdfJs().then(function(){return file.arrayBuffer()}).then(function(buf){return window.pdfjsLib.getDocument({data:buf}).promise}).then(function(pdf){
-    var all=[];
-    function page(n){
-      if(n>pdf.numPages)return all;
-      return pdf.getPage(n).then(function(pg){return pg.getTextContent()}).then(function(tc){all=all.concat(ordPdfLines(tc.items));return page(n+1)});
-    }
-    return Promise.resolve(page(1)).then(function(items){items=ordClean(items);return items.length>=2?[{l:'قائمة الملف',items:items}]:[]});
+    return pdf.getMetadata().catch(function(){return null}).then(function(md){
+      var g=gbParseMeta(md&&md.info&&md.info.Keywords);if(g&&g.length)return g;
+      var all=[];
+      function page(n){
+        if(n>pdf.numPages)return all;
+        return pdf.getPage(n).then(function(pg){return pg.getTextContent()}).then(function(tc){all=all.concat(ordPdfLines(tc.items));return page(n+1)});
+      }
+      return Promise.resolve(page(1)).then(function(items){
+        items=ordClean(items);
+        if(items.length>=2)return [{l:'قائمة الملف',items:items}];
+        toast('الملف مصوَّر دون نص، جارٍ قراءته بالذكاء الاصطناعي…',false);
+        return ordAiList(file,function(i,n){toast('قراءة الصفحة '+i+' من '+n+'…',false)});
+      });
+    });
   });
 }
 function ordFromText(txt){
@@ -3306,10 +3354,27 @@ function ordImpItems(){return S.ord.imp.cols[S.ord.imp.ci].items}
 function ordImpNames(){var m=S.ord.imp,n=ordImpItems().map(function(i){return i.n});return m.rev?n.map(function(x){return x.split(' ').reverse().join(' ')}):n}
 function ordImport(cols){
   if(!cols.length){toast('لم أجد أسماء في الملف. جرّب «لصق أسماء» إن كان الملف صورة ممسوحة.',false);return}
-  S.ord.imp={cols:cols,ci:0,rev:false,asg:null,saveNo:true};
+  S.ord.imp={cols:cols,ci:0,rev:false,asg:null,saveNo:true,gr:false};
   ordRematch();ordReview();
 }
 function ordRematch(){var m=S.ord.imp;m.asg=ordMatch(ordImpNames(),S.ord.c.students)}
+function ordToolMap(headers){
+  var map=[],miss=[];
+  headers.forEach(function(h,i){var t=S.tools.filter(function(x){return norm(x.l)===norm(h.label)})[0];if(t)map[i]=t.k;else{map[i]=null;miss.push(h.label)}});
+  return {map:map,miss:miss};
+}
+function ordGrInfo(m){
+  var d=m.cols[m.ci].data,tm=ordToolMap(d.headers),ok=d.headers.length-tm.miss.length;
+  return '<div class="notice info" style="margin-bottom:8px"><label style="display:flex;gap:6px;align-items:flex-start"><input type="checkbox" id="ordGr"'+(m.gr?' checked':'')+'> <span>استيراد الدرجات أيضًا من الملف للطلاب المطابقين ('+ok+' أداة مطابقة'+(tm.miss.length?'، غير موجودة في التطبيق: '+esc(tm.miss.join('، ')):'')+'). <b>تُستبدل درجاتهم في تلك الأدوات</b>'+(m.cols[m.ci].ai?'، وهي مقروءة بالذكاء الاصطناعي فراجعها':'')+'.</span></label></div>';
+}
+function ordApplyGr(s,vals,map){
+  map.forEach(function(k,i){
+    if(!k)return;var v=vals[i];
+    if(typeof v==='number'){s.g[k]=v;delete s.x[k]}
+    else if(v==='a'||v==='e'){s.g[k]=null;s.x[k]=v}
+  });
+  s.f=null;
+}
 function ordRevBody(){
   var m=S.ord.imp,names=ordImpNames(),its=ordImpItems(),st=S.ord.c.students,ok=0,warn=0,none=0,hasNo=its.filter(function(i){return i.p}).length>=Math.max(2,its.length*0.5);
   var rows=names.map(function(n,i){
@@ -3322,7 +3387,7 @@ function ordRevBody(){
   var used={};m.asg.forEach(function(a){if(a.id>0)used[a.id]=1});
   var miss=st.filter(function(s){return !used[s.id]});
   return (m.cols.length>1?'<label class="f" style="margin-bottom:8px">القائمة المقروءة<select id="ordCol">'+m.cols.map(function(c,i){return '<option value="'+i+'"'+(i===m.ci?' selected':'')+'>'+esc(c.l)+' ('+c.items.length+')</option>'}).join('')+'</select></label>':'')+
-    (hasNo?'<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-bottom:6px"><input type="checkbox" id="ordNo"'+(m.saveNo?' checked':'')+'> حفظ أرقام الملف كرقم الجلوس/البوابة لكل طالب</label>':'')+'<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-bottom:6px"><input type="checkbox" id="ordRevW"'+(m.rev?' checked':'')+'> الكلمات في الأسماء معكوسة الترتيب</label>'+
+    (m.cols[m.ci].data?ordGrInfo(m):'')+(hasNo?'<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-bottom:6px"><input type="checkbox" id="ordNo"'+(m.saveNo?' checked':'')+'> حفظ أرقام الملف كرقم الجلوس/البوابة لكل طالب</label>':'')+'<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-bottom:6px"><input type="checkbox" id="ordRevW"'+(m.rev?' checked':'')+'> الكلمات في الأسماء معكوسة الترتيب</label>'+
     '<p class="sub" style="margin:0 0 6px">مطابق <b>'+ok+'</b> · للمراجعة <b>'+warn+'</b> · غير موجود <b>'+none+'</b>. الأسماء المطابقة تُرتَّب كما في الملف. راجع الصفوف الملوّنة.</p>'+
     '<div class="ordlist" id="ordRev"><table class="ordtbl"><thead><tr><th>م</th><th>الاسم في الملف</th><th>الطالب في التطبيق</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
     (miss.length?'<p class="sub" style="margin:8px 0 0">طلاب لم يظهروا في الملف ('+miss.length+') وسيوضعون في آخر القائمة: '+esc(miss.slice(0,8).map(function(s){return s.name}).join('، '))+(miss.length>8?'…':'')+'</p>':'');
@@ -3336,13 +3401,13 @@ function ordRevRefresh(){
   var n=$('ordRev');if(n)n.scrollTop=st;
 }
 function ordApplyImp(){
-  var m=S.ord.imp,names=ordImpNames(),its=ordImpItems(),st=S.ord.c.students,used={},list=[],pn={};
+  var m=S.ord.imp,names=ordImpNames(),its=ordImpItems(),st=S.ord.c.students,used={},list=[],pn={},gr={},dat=m.cols[m.ci].data,tmap=(m.gr&&dat)?ordToolMap(dat.headers).map:null;
   m.asg.forEach(function(a,i){
-    if(a.id>0){var s=st.filter(function(z){return z.id===a.id})[0];if(s&&!used[s.id]){used[s.id]=1;list.push(s);if(m.saveNo&&its[i].p)pn[s.id]=its[i].p}}
-    else if(a.id===-1){var ns=newStudent(names[i]);if(m.saveNo&&its[i].p)ns.p=its[i].p;list.push(ns)}
+    if(a.id>0){var s=st.filter(function(z){return z.id===a.id})[0];if(s&&!used[s.id]){used[s.id]=1;list.push(s);if(m.saveNo&&its[i].p)pn[s.id]=its[i].p;if(tmap)gr[s.id]=dat.rows[i]}}
+    else if(a.id===-1){var ns=newStudent(names[i]);if(m.saveNo&&its[i].p)ns.p=its[i].p;if(tmap)ordApplyGr(ns,dat.rows[i],tmap);list.push(ns)}
   });
   S.ord.c.students.slice().sort(bySeq).forEach(function(s){if(!used[s.id])list.push(s)});
-  S.ord.list=list;S.ord.pn=Object.assign(S.ord.pn||{},pn);S.ord.imp=null;ordCommit(true);ordShow();toast('طُبّق الترتيب وحُفظ',true);
+  S.ord.list=list;S.ord.pn=Object.assign(S.ord.pn||{},pn);if(tmap){S.ord.gr=Object.assign(S.ord.gr||{},gr);S.ord.tmap=tmap}S.ord.imp=null;ordCommit(true);ordShow();toast('طُبّق الترتيب وحُفظ',true);
 }
 function ordPasteModal(){
   openModal({title:'لصق الأسماء',body:'<p class="sub" style="margin:0 0 6px">الصق أسماء الطلاب بترتيب البوابة، اسم في كل سطر (يمكن نسخها من جدول البوابة مباشرة). تُتجاهل الأرقام.</p><textarea id="ordPaste" rows="10" style="width:100%" placeholder="الصق الأسماء هنا"></textarea>',
@@ -3366,7 +3431,8 @@ document.addEventListener('change',function(e){
     ordMove(i,v-1);return}
   if(t.id==='ordFile'&&t.files&&t.files[0]){
     var f=t.files[0];t.value='';toast('جارٍ قراءة الملف…',false);
-    ordReadFile(f).then(ordImport).catch(function(err){toast('تعذّرت قراءة الملف',false)});return;
+    ordReadFile(f).then(ordImport).catch(function(err){var m=String(err&&err.message||'');
+      toast(m==='nosync'?'قراءة الملفات المصوَّرة تحتاج تفعيل المزامنة واتصالًا بالإنترنت':m==='no_key'?'مفتاح الذكاء الاصطناعي غير مضبوط على الخادم':m==='nocode'?'رمز المزامنة غير معروف للخادم':'تعذّرت قراءة الملف',false)});return;
   }
   if(!S.ord.imp)return;
   if(t.hasAttribute&&t.hasAttribute('data-ordasg')){
@@ -3376,6 +3442,7 @@ document.addEventListener('change',function(e){
   }
   if(t.id==='ordCol'){S.ord.imp.ci=+t.value;ordRematch();ordRevRefresh();return}
   if(t.id==='ordNo'){S.ord.imp.saveNo=t.checked;return}
+  if(t.id==='ordGr'){S.ord.imp.gr=t.checked;return}
   if(t.id==='ordRevW'){S.ord.imp.rev=t.checked;ordRematch();ordRevRefresh();return}
 });
 

@@ -108,6 +108,10 @@ th{background:var(--bg);font-weight:600;font-size:13px;color:var(--muted)}
 th button{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center;color:inherit;font-weight:inherit}
 th button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 th small{display:block;font-weight:400;font-size:12px}
+th.ghead{text-align:center;border-bottom:1px solid var(--line);color:var(--text,inherit)}
+th.gavg,td.gavg{background:rgba(11,110,110,.06)}
+.fillrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;border:1px dashed var(--line);border-radius:10px}
+.fillrow input[type=text]{width:90px;text-align:center}
 tbody tr:hover{background:var(--accent-soft)}
 tbody tr:last-child td{border-bottom:0}
 td.seq{color:var(--muted);width:48px}
@@ -390,7 +394,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function fmt(n,d){d=d==null?1:d;if(n==null||isNaN(n))return '—';var f=Math.pow(10,d);return (Math.round(n*f)/f).toLocaleString('en',{maximumFractionDigits:d})}
 function P(n){return '⁦'+Math.round(n)+'%⁩'}
 function dname(s){return s.name||'(بدون اسم)'}
-var APP_BUILD=2026121001,APP_DATE='10-12-2026';
+var APP_BUILD=2026121002,APP_DATE='10-12-2026';
 function norm(s){
   return String(s==null?'':s).toLowerCase()
     .replace(/[٠-٩]/g,function(c){return c.charCodeAt(0)-0x660})
@@ -837,20 +841,45 @@ function cellHtml(s,t){
   var p=Math.min(100,v/(+s.c.max[t.k]||1)*100);
   return '<td><div class="cell"><span>'+fmt(v)+'</span><div class="bar"><i style="width:'+p+'%;background:'+(p<50?'var(--bad)':'var(--accent)')+'"></i></div></div></td>';
 }
+function tblCols(){
+  var out=[],seen={};
+  S.tools.forEach(function(t){
+    if(!t.grp){out.push({t:t});return}
+    if(seen[t.grp])return;seen[t.grp]=1;
+    out.push({grp:t.grp,mem:S.tools.filter(function(x){return x.grp===t.grp})});
+  });
+  return out;
+}
+function avgCellHtml(s,g){
+  var G=(s.gv||{})[g]||{};
+  if(G.x==='a')return '<td class="gavg"><span class="st a">غائب</span></td>';
+  if(G.x==='e')return '<td class="gavg"><span class="st e">معفى</span></td>';
+  if(G.v==null)return '<td class="gavg na">—</td>';
+  var f=S.tools.filter(function(x){return x.grp===g})[0],p=Math.min(100,G.v/(+s.c.max[f.k]||1)*100);
+  return '<td class="gavg"><div class="cell"><span><b>'+fmt(G.v)+'</b></span><div class="bar"><i style="width:'+p+'%;background:'+(p<50?'var(--bad)':'var(--accent)')+'"></i></div></div></td>';
+}
 function renderTable(){
-  var v=visible(),all=S.view==='all',cols=S.tools.length+(all?1:0)+6;
-  var mx=all?'':null;
-  var head='<thead><tr><th><button type="button" data-sort="seq" title="الترتيب الأبجدي">م'+arrow('seq')+'</button></th>'+
-    '<th><button type="button" data-sort="name">الطالب'+arrow('name')+'</button></th>'+
-    (all?'<th><button type="button" data-sort="cls">الصف'+arrow('cls')+'</button></th>':'')+
-    S.tools.map(function(t){var c=curClass();return '<th><button type="button" data-sort="'+t.k+'">'+esc(t.l)+arrow(t.k)+'</button>'+(c?'<small>من '+fmt(+c.max[t.k])+'</small>':'')+'</th>'}).join('')+
-    '<th><button type="button" data-sort="calc">المجموع'+arrow('calc')+'</button>'+(curClass()?'<small>من '+fmt(curClass().maxTotal)+'</small>':'')+'</th>'+
-    '<th><button type="button" data-sort="pct">المستوى'+arrow('pct')+'</button></th><th>ملاحظة</th></tr></thead>';
+  var v=visible(),all=S.view==='all',TC=tblCols(),ng=TC.filter(function(x){return x.grp}).length,cols=S.tools.length+ng+(all?1:0)+5;
+  var hasG=ng>0,rs=hasG?' rowspan="2"':'',c0=curClass();
+  function toolTh(t,sp){return '<th'+(sp?rs:'')+'><button type="button" data-sort="'+t.k+'">'+esc(t.l)+arrow(t.k)+'</button>'+(c0?'<small>من '+fmt(+c0.max[t.k])+'</small>':'')+'</th>'}
+  var head='<thead><tr><th'+rs+'><button type="button" data-sort="seq" title="الترتيب الأبجدي">م'+arrow('seq')+'</button></th>'+
+    '<th'+rs+'><button type="button" data-sort="name">الطالب'+arrow('name')+'</button></th>'+
+    (all?'<th'+rs+'><button type="button" data-sort="cls">الصف'+arrow('cls')+'</button></th>':'')+
+    TC.map(function(x){
+      if(x.t)return toolTh(x.t,true);
+      return '<th colspan="'+(x.mem.length+1)+'" class="ghead">'+esc(GRP_L[x.grp]||'')+'</th>';
+    }).join('')+
+    '<th'+rs+'><button type="button" data-sort="calc">المجموع'+arrow('calc')+'</button>'+(c0?'<small>من '+fmt(c0.maxTotal)+'</small>':'')+'</th>'+
+    '<th'+rs+'><button type="button" data-sort="pct">المستوى'+arrow('pct')+'</button></th><th'+rs+'>ملاحظة</th></tr>'+
+    (hasG?'<tr>'+TC.map(function(x){
+      if(x.t)return '';
+      return x.mem.map(function(t){return toolTh(t,false)}).join('')+'<th class="gavg">المتوسط'+(c0?'<small>من '+fmt(+c0.max[x.mem[0].k])+'</small>':'')+'</th>';
+    }).join('')+'</tr>':'')+'</thead>';
   var body='<tbody>';
   if(!v.length)body+='<tr><td colspan="'+cols+'" class="empty">لا يوجد طلاب مطابقون للبحث.</td></tr>';
   v.forEach(function(s){
     body+='<tr><td class="seq">'+s.seq+'</td><td class="name"><button type="button" class="linkname" data-open="'+s.id+'">'+esc(dname(s))+'</button></td>'+(all?'<td>'+esc(s.c.name)+'</td>':'');
-    S.tools.forEach(function(t){body+=cellHtml(s,t)});
+    TC.forEach(function(x){if(x.t)body+=cellHtml(s,x.t);else{x.mem.forEach(function(t){body+=cellHtml(s,t)});body+=avgCellHtml(s,x.grp)}});
     body+='<td><strong>'+fmt(s.calc)+'</strong>'+(s.mismatch?'<span class="mark">في الملف: '+fmt(s.f)+'</span>':'')+'</td>';
     body+='<td><span class="pill '+s.lv+'">'+LV[s.lv]+'</span>'+(s.none?'':' <span class="sub" style="font-size:13px">'+P(s.pct)+'</span>')+'</td>';
     var nt=getNote(s);
@@ -944,6 +973,7 @@ function renderEntry(){
   var h='<div class="card entry"><div class="chips" role="group" aria-label="أداة التقييم"><span class="lab">الأداة:</span>'+
     S.tools.map(function(x){return '<button type="button" class="chip" data-tool="'+x.k+'" aria-pressed="'+(x.k===t.k)+'">'+esc(x.l)+'</button>'}).join('')+'</div>'+
     '<div style="margin:10px 0"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px"><strong>'+esc(t.l)+' · الدرجة العظمى '+fmt(+c.max[t.k])+'</strong><span class="sub" id="entProg">رُصدت '+pr.done+' من '+pr.total+(pr.exc?' · معفى '+pr.exc:'')+'</span></div><div class="bar" style="margin-top:6px"><i id="entBar" style="width:'+(pr.total?pr.done/pr.total*100:0)+'%"></i></div></div>'+
+    '<div class="fillrow"><strong style="font-size:14px">إدراج درجة للكل:</strong><input type="text" id="fillVal" inputmode="decimal" autocomplete="off" placeholder="مثال: '+fmt(+c.max[t.k])+'" aria-label="الدرجة المراد إدراجها لجميع الطلاب"><button type="button" class="btn sm" data-fill="val">إدراج للكل</button><button type="button" class="btn ghost sm" data-fill="max">الدرجة العظمى ('+fmt(+c.max[t.k])+') للكل</button><label class="opt"><input type="checkbox" id="fillEmpty" checked> للخانات الفارغة فقط</label></div>'+
     '<div class="row-actions" style="margin-bottom:8px"><label class="opt"><input type="checkbox" id="pendOnly"'+(S.pendOnly?' checked':'')+'> إظهار غير المرصودين فقط</label></div>'+
     '<p class="sub" style="font-size:13px;margin:0 0 10px">اكتب الدرجة ثم اضغط Enter للانتقال إلى الطالب التالي. اكتب <b>غ</b> للغائب (يُحسب صفرًا) أو <b>ع</b> للمعفى (لا يُحتسب). يمكنك لصق عمود كامل من إكسل بدءًا من أي خانة.</p>'+
     '<div class="tablewrap"><table><thead><tr><th>م</th><th>الطالب</th><th>'+esc(t.l)+'<small>من '+fmt(+c.max[t.k])+'</small></th></tr></thead><tbody>';
@@ -1677,6 +1707,19 @@ function twoStep(btn,label,fn){
 function afterStructural(label,msg){
   calc();persist();renderCurrent();toast(msg||label,true);
 }
+function fillAll(mode){
+  var c=curClass(),t=c&&toolById(S.curTool);if(!c||!t)return;
+  var mxv=+c.max[t.k]||0,txt=mode==='max'?String(mxv):($('fillVal')?$('fillVal').value:''),p=parseCell(txt);
+  if(!p.ok||(p.v==null&&!p.x)){toast('اكتب الدرجة المراد إدراجها (رقم، أو غ للغائب، أو ع للمعفى)',false);return}
+  if(p.v!=null&&p.v>mxv){toast('الدرجة أكبر من العظمى لهذه الأداة ('+fmt(mxv)+')',false);return}
+  var only=$('fillEmpty')?$('fillEmpty').checked:true,k=t.k;
+  var tg=c.students.filter(function(s){return !only||(s.g[k]==null&&!s.x[k])});
+  if(!tg.length){toast('كل الطلاب لديهم درجة في هذه الأداة. ألغِ «للخانات الفارغة فقط» لاستبدالها',false);return}
+  pushUndo('إدراج درجة للكل');leaveSample();
+  tg.forEach(function(s){setCell(s,k,p)});
+  calc();persist();renderEntry();renderHeader();renderMsgs();
+  toast('أُدرجت '+(p.x==='a'?'غائب':p.x==='e'?'معفى':fmt(p.v))+' لـ '+tg.length+' طالبًا في «'+t.l+'»',true);
+}
 function applyCellInput(el){
   var s=byId(+el.getAttribute('data-id'));if(!s)return;
   var k=el.getAttribute('data-g'),p=parseCell(el.value);
@@ -1706,6 +1749,7 @@ document.addEventListener('click',function(e){
   var o=e.target.closest('[data-open]');if(o){openStudent(+o.getAttribute('data-open'));return}
   var g=e.target.closest('[data-go]');if(g){openStudent(+g.getAttribute('data-go'));return}
   var rp=e.target.closest('[data-report]');if(rp){openReport(+rp.getAttribute('data-report'));return}
+  var fl=e.target.closest('[data-fill]');if(fl){fillAll(fl.getAttribute('data-fill'));return}
   var tl=e.target.closest('[data-tool]');if(tl){S.curTool=tl.getAttribute('data-tool');S.pendOnly=false;renderEntry();return}
   var s=e.target.closest('[data-sort]');
   if(s){var k=s.getAttribute('data-sort');if(S.sortK===k)S.sortDir*=-1;else{S.sortK=k;S.sortDir=(k==='seq'||k==='name'||k==='cls')?1:-1}renderTable();return}

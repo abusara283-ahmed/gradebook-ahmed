@@ -391,7 +391,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function fmt(n,d){d=d==null?1:d;if(n==null||isNaN(n))return '—';var f=Math.pow(10,d);return (Math.round(n*f)/f).toLocaleString('en',{maximumFractionDigits:d})}
 function P(n){return '⁦'+Math.round(n)+'%⁩'}
 function dname(s){return s.name||'(بدون اسم)'}
-var APP_BUILD=2026121002,APP_DATE='10-12-2026';
+var APP_BUILD=2026121301,APP_DATE='13-12-2026';
 function norm(s){
   return String(s==null?'':s).toLowerCase()
     .replace(/[٠-٩]/g,function(c){return c.charCodeAt(0)-0x660})
@@ -1022,7 +1022,7 @@ function renderSettings(){
     h+='<section class="card"><h2>إضافة الدرجات وتعديلها</h2><p class="sub">اختر صفًا محددًا من شريط الصفوف أعلى الصفحة لتعديل درجاته.</p></section>';
   }
 
-  h+=ordCard()+syncCard()+pinCard()+archCard()+tagsCard()+profileCard();
+  h+=ordCard()+portalCard()+syncCard()+pinCard()+archCard()+tagsCard()+profileCard();
   h+=updCard();
   var last=0;try{last=+localStorage.getItem(BK)||0}catch(e){}
   h+='<section class="card"><h2>الملف والنسخ الاحتياطي</h2><div class="row-actions">'+
@@ -2476,6 +2476,8 @@ document.addEventListener('click',function(e){
       }},{label:'إلغاء',kind:'ghost',fn:function(close){close()}}]});
     return;
   }
+  if(id==='portCopy'){var pd=portalData();try{navigator.clipboard.writeText(JSON.stringify(pd.d)).then(function(){toast('تم نسخ بيانات '+pd.total+' طالبًا. الصقها في أداة البوابة',false)},function(){toast('تعذّر النسخ',false)})}catch(er){toast('تعذّر النسخ',false)}return}
+  if(id==='portCode'){try{navigator.clipboard.writeText('('+portalTool.toString()+')()').then(function(){toast('تم نسخ كود الأداة. الصقه في الكونسول داخل صفحة البوابة',false)},function(){toast('تعذّر النسخ',false)})}catch(er){toast('تعذّر النسخ',false)}return}
   if(id==='codeToggle'){S.showCode=!S.showCode;renderSettings();return}
   if(id==='codeCopy'){try{navigator.clipboard.writeText(fmtCode(Sy.code)).then(function(){toast('تم نسخ الرمز',false)})}catch(er){toast('تعذّر النسخ',false)}return}
   if(id==='codeShare'){shareText('رمز دخول سجل الدرجات: '+fmtCode(Sy.code));return}
@@ -3392,6 +3394,151 @@ setTimeout(function(){try{var last=+localStorage.getItem(UPK)||0;if(Date.now()-l
 
 /* ====================== ترتيب أسماء الطلاب ====================== */
 S.ord=null;
+
+/* ---------- رفع الدرجات إلى بوابة سلطنة عمان التعليمية ---------- */
+function portalTool(){
+  var d=document,old=d.getElementById('gbPortal');
+  if(old){old.parentNode.removeChild(old);return}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+  function dig(s){return String(s||'').replace(/[٠-٩]/g,function(c){return c.charCodeAt(0)-1632}).replace(/\D/g,'')}
+  function toks(s){
+    s=String(s||'').replace(/[ً-ٰٟـ]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[^ء-ي0-9 ]/g,' ');
+    return s.split(/\s+/).filter(function(w){return w&&w!=='بن'&&w!=='ابن'&&w!=='بنت'});
+  }
+  function sub(a,b){return a.length>=2&&a[0]===b[0]&&a[a.length-1]===b[b.length-1]&&a.every(function(w){return b.indexOf(w)>=0})}
+  function jac(a,b){var i=a.filter(function(w){return b.indexOf(w)>=0}).length;return i/(a.length+b.length-i||1)}
+  var inputs=[].slice.call(d.querySelectorAll('input[id$="_tbMark"]'));
+  var ps=inputs.map(function(inp){
+    var tb=inp.closest('table'),hd=tb&&tb.querySelector('.TDRowItemHeader'),txt='';
+    if(hd)txt=((hd.cells&&hd.cells[1])?hd.cells[1].innerText:hd.innerText).replace(/\s+/g,' ').trim();
+    var m=/^(.*?)\s*-\s*(\d+)\s*$/.exec(txt),name=(m?m[1]:txt).replace(/^اسم الطالب\s*/,'').trim();
+    var mx=d.getElementById(inp.id.replace('tbMark','lblMaxMark'));
+    return {inp:inp,name:name,no:m?m[2]:'',t:toks(name),max:mx?parseInt(mx.textContent,10):null};
+  });
+  function sel(id){var e=d.getElementById(id);return e&&e.options&&e.selectedIndex>=0?e.options[e.selectedIndex].text:''}
+  var box=d.createElement('div');box.id='gbPortal';box.setAttribute('dir','rtl');
+  box.style.cssText='position:fixed;top:8px;right:8px;left:8px;max-width:980px;margin:0 auto;z-index:2147483647;background:#fff;color:#111;border:2px solid #0b6e6e;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.35);font:14px Tahoma,Arial,sans-serif;max-height:94vh;overflow:auto;padding:14px';
+  d.body.appendChild(box);
+  var data=null,rows=[],undo=[];
+  function btn(id,t,c){return '<button type="button" id="'+id+'" style="padding:7px 14px;border-radius:8px;border:1px solid #0b6e6e;background:'+(c||'#0b6e6e')+';color:'+(c?'#0b6e6e':'#fff')+';cursor:pointer;font:inherit;margin:2px">'+t+'</button>'}
+  function shell(inner){
+    box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">أداة رفع الدرجات من سجل الدرجات</b>'+btn('gbX','إغلاق','#fff')+'</div>'+
+      '<div style="margin:6px 0;color:#444;font-size:13px">الامتحان: <b>'+esc(sel('ddlExam'))+'</b> · الشعبة: <b>'+esc(sel('ddlClass'))+'</b> · عدد الطلاب في الصفحة: <b>'+ps.length+'</b></div>'+inner;
+    d.getElementById('gbX').onclick=function(){box.parentNode.removeChild(box)};
+  }
+  function start(msg){
+    shell((msg?'<div style="background:#fff3cd;border:1px solid #e0c060;padding:8px;border-radius:8px;margin:6px 0">'+msg+'</div>':'')+
+      '<p style="margin:6px 0">الصق هنا بيانات الدرجات التي نسختها من تطبيق سجل الدرجات:</p>'+
+      '<textarea id="gbTxt" style="width:100%;height:90px;direction:ltr;box-sizing:border-box" placeholder="{&quot;gb&quot;:1,...}"></textarea>'+
+      '<div>'+btn('gbPaste','لصق من الحافظة','#fff')+btn('gbGo','مطابقة ومعاينة')+'</div>');
+    d.getElementById('gbPaste').onclick=function(){try{navigator.clipboard.readText().then(function(t){d.getElementById('gbTxt').value=t},function(){alert('تعذّر اللصق التلقائي، الصق بـ Ctrl+V داخل المربع')})}catch(e){}};
+    d.getElementById('gbGo').onclick=function(){
+      try{data=JSON.parse(d.getElementById('gbTxt').value)}catch(e){data=null}
+      if(!data||!data.gb||!data.rows){start('البيانات غير صالحة. انسخها من التطبيق من الإعدادات ← رفع الدرجات للبوابة.');return}
+      doMatch();
+    };
+  }
+  function doMatch(){
+    var R=data.rows.map(function(r){return {r:r,t:toks(r.n),d:dig(r.p)}});
+    rows=ps.map(function(p){
+      var best=null,lvl='',cands;
+      if(p.no){cands=R.filter(function(x){return x.d&&x.d===p.no});if(cands.length===1){best=cands[0];lvl=jac(best.t,p.t)>=0.5?'رقم':'تقريبي'}}
+      if(!best){
+        cands=R.filter(function(x){return x.t.join(' ')===p.t.join(' ')});
+        if(cands.length===1){best=cands[0];lvl='اسم مطابق'}else if(cands.length>1)lvl='amb';
+      }
+      if(!best&&lvl!=='amb'){
+        cands=R.filter(function(x){return sub(x.t,p.t)||sub(p.t,x.t)});
+        if(cands.length===1){best=cands[0];lvl='اسم جزئي'}else if(cands.length>1)lvl='amb';
+      }
+      if(!best&&lvl!=='amb'){
+        var bj=0;R.forEach(function(x){var j=jac(x.t,p.t);if(x.t[0]===p.t[0]&&j>bj){bj=j;best=x}});
+        if(best&&bj>=0.6)lvl='تقريبي';else best=null;
+      }
+      return {p:p,rec:best,lvl:lvl};
+    });
+    var cnt={};rows.forEach(function(x){if(x.rec){var k=x.rec.r.c+'|'+x.rec.r.n;cnt[k]=(cnt[k]||0)+1}});
+    rows.forEach(function(x){
+      if(x.rec&&cnt[x.rec.r.c+'|'+x.rec.r.n]>1)x.lvl='amb';
+      var k=x.rec&&x.rec.r.k,cur=x.p.inp.value.trim();
+      x.cur=cur;x.val=(k==null||k==='')?null:Math.round(+k);x.frac=(k!=null&&k!==''&&Math.round(+k)!==+k);
+      var sure=x.rec&&x.lvl!=='amb'&&x.lvl!=='تقريبي';
+      x.st='';x.on=false;x.dis=false;
+      if(!x.rec){x.st=x.lvl==='amb'?'اسم مكرر، لا يمكن الحسم':'غير موجود في السجل';x.dis=true}
+      else if(x.val==null){x.st='لا درجة مرصودة في السجل';x.dis=true}
+      else if(x.p.max!=null&&x.val>x.p.max){x.st='أكبر من الدرجة العظمى في البوابة ('+x.p.max+')';x.dis=true}
+      else if(cur===String(x.val)){x.st='مدخلة مسبقًا بالقيمة نفسها'}
+      else if(cur!==''){x.st='ستستبدل الدرجة الحالية ('+esc(cur)+')'}
+      else if(!sure){x.st='يحتاج تأكيدًا'}
+      else{x.st='جاهزة';x.on=true}
+    });
+    show();
+  }
+  function show(){
+    var okc=rows.filter(function(x){return x.on}).length,nomatch=rows.filter(function(x){return !x.rec}).length,warn='';
+    var mm=rows.filter(function(x){return x.rec&&x.rec.r.m!=null&&x.p.max!=null&&+x.rec.r.m!==x.p.max}).length;
+    if(rows.length&&nomatch/rows.length>0.5)warn+='<div style="background:#fde2e2;border:1px solid #d66;padding:8px;border-radius:8px;margin:6px 0">أغلب أسماء هذه الصفحة غير موجودة في السجل. تأكد أنك اخترت الشعبة الصحيحة في البوابة.</div>';
+    if(mm)warn+='<div style="background:#fff3cd;border:1px solid #e0c060;padding:8px;border-radius:8px;margin:6px 0">الدرجة العظمى في السجل تختلف عن البوابة لـ '+mm+' طالب. راجع الأدوات قبل التعبئة.</div>';
+    var h=warn+'<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#e8f2f2"><th></th><th style="text-align:right;padding:5px">اسم الطالب في البوابة</th><th style="text-align:right">المطابق في السجل</th><th>نوع المطابقة</th><th>الدرجة</th><th>الحالة</th></tr></thead><tbody>';
+    rows.forEach(function(x,i){
+      var vv=x.val==null?'—':(x.frac?(x.rec.r.k+' ← '+x.val):x.val);
+      h+='<tr style="border-top:1px solid #ddd;'+(x.on?'':'color:#666')+'"><td style="padding:4px"><input type="checkbox" data-i="'+i+'"'+(x.on?' checked':'')+(x.dis||!x.rec||x.val==null?' disabled':'')+'></td><td style="padding:4px">'+esc(x.p.name)+'</td><td>'+esc(x.rec?x.rec.r.n:'')+'</td><td style="text-align:center">'+(x.lvl==='amb'?'':esc(x.lvl))+'</td><td style="text-align:center"><b>'+esc(vv)+'</b></td><td style="font-size:12px">'+x.st+'</td></tr>';
+    });
+    h+='</tbody></table><div style="margin-top:8px">'+btn('gbFill','تعبئة المحدد (<span id="gbN">'+okc+'</span>)')+btn('gbUndo','تراجع عن التعبئة','#fff')+btn('gbBack','بيانات جديدة','#fff')+'</div><div id="gbMsg" style="margin-top:8px;font-size:13px;color:#064"></div>'+
+      '<p style="font-size:12px;color:#555;margin:8px 0 0">الأداة لا تحفظ شيئًا. بعد التعبئة راجع الدرجات من الجدول ثم اضغط زر الحفظ في البوابة بنفسك. البوابة تقبل أعدادًا صحيحة فقط، لذلك تُقرَّب الكسور لأقرب عدد صحيح.</p>';
+    shell(h);
+    [].forEach.call(box.querySelectorAll('input[data-i]'),function(c){c.onchange=function(){rows[+c.getAttribute('data-i')].on=c.checked;d.getElementById('gbN').textContent=rows.filter(function(x){return x.on}).length}});
+    d.getElementById('gbBack').onclick=function(){start()};
+    d.getElementById('gbFill').onclick=function(){
+      undo=[];var n=0,bad=0;
+      rows.forEach(function(x){
+        if(!x.on||x.val==null)return;
+        var i=x.p.inp;undo.push([i,i.value,i.style.background]);
+        i.value=String(x.val);
+        ['input','change','keyup','blur'].forEach(function(ev){try{i.dispatchEvent(new Event(ev,{bubbles:true}))}catch(e){}});
+        if(i.value===String(x.val)){i.style.background='#c8f7c5';n++}else bad++;
+      });
+      d.getElementById('gbMsg').innerHTML='تمت تعبئة <b>'+n+'</b> طالبًا'+(bad?' · فشل '+bad:'')+'. راجع ثم احفظ من زر الحفظ في البوابة.';
+    };
+    d.getElementById('gbUndo').onclick=function(){
+      undo.forEach(function(u){u[0].value=u[1];u[0].style.background=u[2]});
+      d.getElementById('gbMsg').textContent=undo.length?'تم التراجع عن '+undo.length+' خانة':'لا يوجد ما يُتراجع عنه';undo=[];
+    };
+  }
+  if(!ps.length){shell('<div style="background:#fde2e2;padding:10px;border-radius:8px">لم أجد خانات درجات في هذه الصفحة. اختر الصف والمادة والشعبة حتى تظهر أسماء الطلاب ثم شغّل الأداة من جديد.</div>');return}
+  start();
+}
+
+function portalData(){
+  var rows=[],extras={},fr=0,nop=0,none=0;
+  S.classes.forEach(function(c){
+    var mO=+c.max.oral||0,mQ=+c.max.quiz||0,m1=+c.max.t1||0,m2=+c.max.t2||0,mk=mO+mQ+m1+m2;
+    S.tools.forEach(function(t){if(TPL_KEYS.indexOf(t.k)<0&&c.activeKeys&&c.activeKeys[t.k])extras[t.l]=1});
+    c.students.slice().sort(bySeq).forEach(function(s){
+      var v={};TPL_KEYS.forEach(function(k){v[k]=statusTxt(s,k)});
+      var K=tplCalc(v).K,k=(typeof K==='number')?K:null;
+      if(k==null)none++;else if(Math.round(k)!==k)fr++;
+      if(!s.p)nop++;
+      rows.push({c:c.name,n:s.name,p:s.p||'',k:k,m:mk});
+    });
+  });
+  return {d:{gb:1,rows:rows},extras:Object.keys(extras),fr:fr,nop:nop,none:none,total:rows.length};
+}
+function portalBm(){return 'javascript:'+encodeURIComponent('('+portalTool.toString()+')()')}
+function portalCard(){
+  if(!S.classes.length)return '';
+  var pd=portalData();
+  return '<section class="card"><h2>رفع الدرجات إلى البوابة التعليمية</h2>'+
+    '<p class="sub" style="font-size:13px;margin:0 0 8px">تعبئة خانة «التقويم المستمر» (من 30) في صفحة <b>إدخال الدرجات</b> بالبوابة بعد مطابقة اسم كل طالب. لا يُحفظ شيء في البوابة إلا بضغطك أنت على زر الحفظ فيها.</p>'+
+    '<ol class="sub" style="font-size:13px;margin:0 0 10px;padding-inline-start:20px;line-height:1.9"><li>اضغط <b>نسخ بيانات الدرجات</b> هنا.</li><li>افتح البوابة على صفحة إدخال الدرجات واختر الصف والمادة والشعبة والتقويم المستمر حتى تظهر الأسماء.</li><li>شغّل الأداة: اضغط على زر <b>«أداة البوابة»</b> من شريط المفضلة (اسحبه إليه مرة واحدة من الأسفل)، أو انسخ كود الأداة والصقه في الكونسول (F12 ← Console).</li><li>الصق البيانات في الأداة، وراجع جدول المطابقة، ثم اضغط «تعبئة المحدد».</li></ol>'+
+    '<div class="row-actions"><button class="btn" id="portCopy" type="button">نسخ بيانات الدرجات</button><button class="btn ghost" id="portCode" type="button">نسخ كود الأداة</button><a class="btn ghost" id="portBm" href="'+portalBm().replace(/"/g,'&quot;')+'" title="اسحب هذا الزر إلى شريط المفضلة" draggable="true" onclick="return false">أداة البوابة</a></div>'+
+    '<p class="sub" style="font-size:12.5px;margin:10px 0 0">سيُرسل: <b>'+pd.total+'</b> طالبًا من '+S.classes.length+' صف'+
+    (pd.none?' · <b>'+pd.none+'</b> بلا درجة مرصودة (سيُتخطّون)':'')+
+    (pd.fr?' · <b>'+pd.fr+'</b> مجموعهم فيه كسر وسيُقرَّب لأقرب عدد صحيح لأن البوابة تقبل أعدادًا صحيحة':'')+
+    (pd.nop?' · <b>'+pd.nop+'</b> بلا رقم بوابة (تتم المطابقة بالاسم، وإضافة الرقم من بطاقة الطالب أدق)':'')+
+    '. الدرجة المرسلة هي مجموع الأدوات الخمس للاستمارة (ف1 وف2 كمتوسط، س، ق1، ق2)'+(pd.extras.length?'، ولا يدخل فيها: '+esc(pd.extras.join('، ')):'')+'.</p></section>';
+}
+
 function ordCard(){
   var c=curClass();
   if(!c)return '<section class="card"><h2>ترتيب أسماء الطلاب</h2><p class="sub">اختر صفًا محددًا من شريط الصفوف أعلى الصفحة.</p></section>';

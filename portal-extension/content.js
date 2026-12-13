@@ -148,25 +148,17 @@
       '<input type="file" id="gbFile" accept=".xlsx,.xls,.csv" style="margin:6px 0">');
     d.getElementById('gbFile').onchange = function (e) { var f = e.target.files[0]; if (f) readFile(f); };
   }
-  function parseBuf(buf) {
-    var wb = null, err = null;
-    try { wb = XLSX.read(new Uint8Array(buf), { type: 'array' }); } catch (e1) {
-      err = e1;
-      try {
-        var u = new Uint8Array(buf), bs = '';
-        for (var i = 0; i < u.length; i += 8192) bs += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
-        wb = XLSX.read(bs, { type: 'binary' }); err = null;
-      } catch (e2) { err = e2; }
-    }
-    if (!wb) throw err || new Error('تعذر قراءة الملف');
-    return wb;
+  /* نقرأ الملف كنص ثنائي (string) لتجنب مشاكل صلاحيات الكائنات بين الصفحة والإضافة في فايرفوكس */
+  function parseData(res) {
+    if (typeof res === 'string') return XLSX.read(res, { type: 'binary' });
+    return XLSX.read(new Uint8Array(res), { type: 'array' });
   }
   function readFile(f) {
     var fr = new FileReader(), info = '';
     fr.onerror = function () { pick('تعذر فتح الملف.'); };
     fr.onload = function () {
       try {
-        var wb = parseBuf(fr.result);
+        var wb = parseData(fr.result);
         state.sheets = wb.SheetNames.map(function (sn) {
           var aoa = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '', raw: true });
           var det = detect(aoa);
@@ -180,7 +172,7 @@
       state.cur = bi;
       run();
     };
-    fr.readAsArrayBuffer(f);
+    if (fr.readAsBinaryString) fr.readAsBinaryString(f); else fr.readAsArrayBuffer(f);
   }
   function run() {
     state.recs = [];

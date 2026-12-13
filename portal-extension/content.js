@@ -53,7 +53,8 @@
         }
       }
     });
-    var name = -1, best = 0;
+    var name = -1, best = 0, hn = -1, hg = -1;
+    aoa.slice(0, 6).forEach(function (r) { r.forEach(function (v, c) { var t = String(v).trim(); if (/^(الاسم|اسم الطالب|الطالب)$/.test(t) && hn < 0) hn = c; if (/^(المجموع|الدرجة|الدرجه|المجموع الكلي)$/.test(t) && hg < 0) hg = c; }); });
     st.forEach(function (s, c) { if (s.ar > best) { best = s.ar; name = c; } });
     var grade = -1, gb = 0;
     st.forEach(function (s, c) {
@@ -63,13 +64,14 @@
     });
     var idc = -1, ib = 0;
     st.forEach(function (s, c) { if (c !== name && c !== grade && s.id > ib) { ib = s.id; idc = c; } });
+    if (hn >= 0) name = hn; if (hg >= 0) grade = hg;
     return { nc: nc, name: name, grade: grade, id: idc };
   }
   function extract(aoa, cn, cg, ci) {
     var out = [];
     aoa.forEach(function (r) {
       var n = r[cn];
-      if (!isArabicText(n)) return;
+      if (!isArabicText(n) || /^(الاسم|اسم الطالب|الطالب)$/.test(String(n).trim())) return;
       var gv = r[cg], g = numOf(gv), sk = '';
       if (g == null) sk = (gv === '' || gv == null) ? 'لا درجة في الملف' : 'درجة غير رقمية (' + gv + ')';
       out.push({ n: String(n).replace(/\s+/g, ' ').trim(), p: ci >= 0 ? onlyDig(r[ci]) : '', k: g, skip: sk });
@@ -117,7 +119,7 @@
   }
 
   /* ---------- الواجهة ---------- */
-  var box = null, state = { sheets: [], rows: [], recs: [], undo: [], ps: [] };
+  var box = null, state = { sheets: [], cur: 0, rows: [], recs: [], undo: [], ps: [] };
   function btn(id, t, ghost) {
     return '<button type="button" id="' + id + '" style="padding:7px 14px;border-radius:8px;border:1px solid #0b6e6e;background:' + (ghost ? '#fff' : '#0b6e6e') + ';color:' + (ghost ? '#0b6e6e' : '#fff') + ';cursor:pointer;font:inherit;margin:2px">' + t + '</button>';
   }
@@ -158,13 +160,16 @@
         }).filter(function (s) { return s.det.name >= 0 && s.det.grade >= 0; });
       } catch (e) { state.sheets = []; }
       if (!state.sheets.length) { pick('لم أجد في الملف عمود أسماء وعمود درجات. تأكد أن الملف يحتوي الاسم والدرجة.'); return; }
+      var sect = sel('ddlClass').replace(/\s+/g, ' ').trim(), bi = 0;
+      state.sheets.forEach(function (x, i) { if (sect && (sect.indexOf(x.name) >= 0 || x.name.indexOf(sect) >= 0)) bi = i; });
+      state.cur = bi;
       run();
     };
     fr.readAsArrayBuffer(f);
   }
   function run() {
     state.recs = [];
-    state.sheets.forEach(function (s) { state.recs = state.recs.concat(extract(s.aoa, s.cn, s.cg, s.ci)); });
+    var cs = state.sheets[state.cur]; state.recs = extract(cs.aoa, cs.cn, cs.cg, cs.ci);
     state.rows = matchAll(state.ps, state.recs);
     show();
   }
@@ -179,9 +184,11 @@
   function show() {
     var rows = state.rows, okc = rows.filter(function (x) { return x.on; }).length, nomatch = rows.filter(function (x) { return !x.rec; }).length, warn = '';
     if (rows.length && nomatch / rows.length > 0.5) warn += '<div style="background:#fde2e2;border:1px solid #d66;padding:8px;border-radius:8px;margin:6px 0">أغلب أسماء هذه الصفحة غير موجودة في الملف. تأكد من اختيار ملف الصف نفسه وأنك في الشعبة الصحيحة.</div>';
-    var sh = state.sheets[0], ctrl = '';
-    if (state.sheets.length === 1) ctrl = '<div style="font-size:13px;margin:6px 0">عمود الاسم: ' + colSelect('gbCN', sh, sh.cn) + ' · عمود الدرجة: ' + colSelect('gbCG', sh, sh.cg) + ' · عمود الرقم (اختياري): ' + colSelect('gbCI', sh, sh.ci, true) + '</div>';
-    else ctrl = '<div style="font-size:13px;margin:6px 0;color:#555">قُرئت ' + state.sheets.length + ' أوراق من الملف.</div>';
+    var sh = state.sheets[state.cur], ctrl = '';
+    if (state.sheets.length > 1) {
+      ctrl = '<div style="font-size:13px;margin:6px 0">ورقة الملف: <select id="gbSh" style="font:inherit;padding:3px">' + state.sheets.map(function (x, i) { return '<option value="' + i + '"' + (i === state.cur ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select></div>';
+    }
+    ctrl += '<div style="font-size:13px;margin:6px 0">عمود الاسم: ' + colSelect('gbCN', sh, sh.cn) + ' · عمود الدرجة: ' + colSelect('gbCG', sh, sh.cg) + ' · عمود الرقم (اختياري): ' + colSelect('gbCI', sh, sh.ci, true) + '</div>';
     var h = warn + ctrl + '<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:#e8f2f2"><th></th><th style="text-align:right;padding:5px">اسم الطالب في البوابة</th><th style="text-align:right">المطابق في الملف</th><th>المطابقة</th><th>الدرجة</th><th>الحالة</th></tr></thead><tbody>';
     rows.forEach(function (x, i) {
       var vv = x.val == null ? '—' : (x.frac ? (x.rec.r.k + ' ← ' + x.val) : x.val);
@@ -190,7 +197,8 @@
     h += '</tbody></table><div style="margin-top:8px">' + btn('gbFill', 'تعبئة المحدد (<span id="gbN">' + okc + '</span>)') + btn('gbUndo', 'تراجع عن التعبئة', true) + btn('gbAgain', 'ملف آخر', true) + '</div><div id="gbMsg" style="margin-top:8px;font-size:13px;color:#064"></div>' +
       '<p style="font-size:12px;color:#555;margin:8px 0 0">الإضافة لا تحفظ شيئًا. بعد التعبئة راجع الدرجات ثم اضغط زر الحفظ في البوابة بنفسك. تقبل البوابة أعدادًا صحيحة فقط، لذلك تُقرَّب الكسور لأقرب عدد صحيح.</p>';
     frame(h);
-    if (state.sheets.length === 1) {
+    if (state.sheets.length > 1) d.getElementById('gbSh').onchange = function () { state.cur = +this.value; run(); };
+    {
       ['gbCN', 'gbCG', 'gbCI'].forEach(function (id) {
         d.getElementById(id).onchange = function () {
           sh.cn = +d.getElementById('gbCN').value; sh.cg = +d.getElementById('gbCG').value; sh.ci = +d.getElementById('gbCI').value; run();

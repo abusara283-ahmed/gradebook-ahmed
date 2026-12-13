@@ -391,7 +391,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function fmt(n,d){d=d==null?1:d;if(n==null||isNaN(n))return '—';var f=Math.pow(10,d);return (Math.round(n*f)/f).toLocaleString('en',{maximumFractionDigits:d})}
 function P(n){return '⁦'+Math.round(n)+'%⁩'}
 function dname(s){return s.name||'(بدون اسم)'}
-var APP_BUILD=2026121301,APP_DATE='13-12-2026';
+var APP_BUILD=2026121302,APP_DATE='13-12-2026';
 function norm(s){
   return String(s==null?'':s).toLowerCase()
     .replace(/[٠-٩]/g,function(c){return c.charCodeAt(0)-0x660})
@@ -1231,6 +1231,23 @@ function buildXlsx(classes,withNotes){
   wb.Workbook={Views:[{RTL:true}]};
   return XLSX.write(wb,{bookType:'xlsx',type:'array'});
 }
+/* ---------- Excel للبوابة: الاسم والمجموع فقط ---------- */
+function portalName(n){return String(n||'').replace(/\s+/g,' ').trim().split(' ').filter(function(w){return w!=='بن'&&w!=='ابن'}).join(' ')}
+function buildPortalXlsx(classes){
+  var wb=XLSX.utils.book_new(),used={};
+  classes.forEach(function(c){
+    var rows=[['الاسم','المجموع']];
+    c.students.slice().sort(bySeq).forEach(function(s){
+      var v={};TPL_KEYS.forEach(function(k){v[k]=statusTxt(s,k)});
+      var K=tplCalc(v).K;
+      rows.push([portalName(s.name),(typeof K==='number')?Math.round(K):'']);
+    });
+    var ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:34},{wch:10}];
+    XLSX.utils.book_append_sheet(wb,ws,sheetName(c.name,used));
+  });
+  wb.Workbook={Views:[{RTL:true}]};
+  return XLSX.write(wb,{bookType:'xlsx',type:'array'});
+}
 /* ---------- Excel بتنسيق استمارة متابعة ورصد الدرجات ---------- */
 var EXJS_URL='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
 function ensureExcelJs(){return loadScript(EXJS_URL,function(){return window.ExcelJS})}
@@ -1601,7 +1618,7 @@ function colsFieldset(){
 function openExport(){
   var multi=S.classes.length>1,c=curClass();
   openModal({title:'تصدير الجدول',
-    body:'<fieldset class="grp"><legend>الصيغة</legend><label class="opt"><input type="radio" name="xf" value="xlsx" checked> Excel بتنسيق استمارة رصد الدرجات (ورقة لكل صف)</label><label class="opt"><input type="radio" name="xf" value="xlsxs"> Excel جدول بسيط (كل الأدوات والملاحظات)</label><label class="opt"><input type="radio" name="xf" value="pdf"> PDF (ورقة A4 رأسية)</label><label class="opt"><input type="radio" name="xf" value="reports"> تقارير الطلاب (ملف PDF واحد لكل الصف)</label><label class="opt"><input type="radio" name="xf" value="cards"> بطاقات الطلاب (عدة بطاقات في الورقة الواحدة)</label><label class="opt"><input type="radio" name="xf" value="summary"> ملخص أداء الصف (PDF)</label></fieldset>'+
+    body:'<fieldset class="grp"><legend>الصيغة</legend><label class="opt"><input type="radio" name="xf" value="xlsx" checked> Excel بتنسيق استمارة رصد الدرجات (ورقة لكل صف)</label><label class="opt"><input type="radio" name="xf" value="xlsxs"> Excel جدول بسيط (كل الأدوات والملاحظات)</label><label class="opt"><input type="radio" name="xf" value="portal"> Excel للبوابة (الاسم والمجموع فقط، بدون «بن»)</label><label class="opt"><input type="radio" name="xf" value="pdf"> PDF (ورقة A4 رأسية)</label><label class="opt"><input type="radio" name="xf" value="reports"> تقارير الطلاب (ملف PDF واحد لكل الصف)</label><label class="opt"><input type="radio" name="xf" value="cards"> بطاقات الطلاب (عدة بطاقات في الورقة الواحدة)</label><label class="opt"><input type="radio" name="xf" value="summary"> ملخص أداء الصف (PDF)</label></fieldset>'+
     '<fieldset class="grp" id="cardOpts" hidden><legend>خيارات البطاقات</legend><label class="opt">عدد البطاقات في كل ورقة A4: <select id="cpp">'+[1,2,4,6,8,9,10,12].map(function(n){return '<option value="'+n+'"'+(n===(S.pdf.cpp||6)?' selected':'')+'>'+n+'</option>'}).join('')+'</select></label><label class="opt"><input type="checkbox" id="cev" checked> إظهار التقييم المختصر</label><label class="opt"><input type="checkbox" id="cnum" checked> إظهار رقم الطالب في القائمة (دائرة بجانب الاسم)</label><label class="opt"><input type="checkbox" id="cpn" checked> إظهار رقم الجلوس/البوابة (إن وُجد)</label><p class="sub" style="margin:4px 0 0">تُطبع بطاقات كل طلاب الصف (أو الصفوف المحددة في النطاق) مرتبة بالرقم، وبينها حدود للقص. تُضمَّن الملاحظات عند تفعيل خيار «تضمين الملاحظات» أدناه.</p></fieldset>'+
     (multi?'<fieldset class="grp"><legend>النطاق</legend><label class="opt"><input type="radio" name="xs" value="cur"'+(c?' checked':' disabled')+'> الصف الحالي'+(c?' ('+esc(c.name)+')':'')+'</label><label class="opt"><input type="radio" name="xs" value="all"'+(c?'':' checked')+'> كل الصفوف</label></fieldset>':'')+
     colsFieldset()+'<label class="opt"><input type="checkbox" id="xn"> تضمين الملاحظات <span class="sub">(قد تكون خاصة، فلا تُضمّن إن كنت سترسل الملف لغيرك)</span></label><p class="sub" style="margin:8px 0 0">تصميم PDF (الخط والألوان والترويسة) من الإعدادات.</p>',
@@ -1629,6 +1646,11 @@ function openExport(){
           if(typeof XLSX==='undefined'){toast('تعذّر تحميل مكتبة الإكسل',false);return}
           close();
           saveFile('سجل-الدرجات-'+stamp+'.xlsx',buildXlsx(cls,notes)).then(function(){toast('تم حفظ ملف Excel',false)},saveError);
+        }else if(fmtv==='portal'){
+          if(typeof XLSX==='undefined'){toast('تعذّر تحميل مكتبة الإكسل',false);return}
+          if(!cls.length){toast('لا يوجد طلاب',false);return}
+          close();
+          saveFile('درجات-البوابة-'+stamp+'.xlsx',buildPortalXlsx(cls)).then(function(){toast('تم حفظ ملف البوابة (الاسم والمجموع من 30). ارفعه بإضافة البوابة',false)},saveError);
         }else if(fmtv==='reports'){
           close();var allp=[];cls.forEach(function(c){c.students.slice().sort(bySeq).forEach(function(z){allp.push(reportPageHtml(z,notes))})});
           if(!allp.length){toast('لا يوجد طلاب',false);return}
